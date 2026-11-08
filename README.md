@@ -1,6 +1,6 @@
-## AI DISCLOSURE
+## AI & WARRANTY DISCLOSURE
 
-This project was created entirely with AI. The reverse-engineering of BYD's media system, the car link helper app, the GitHub Actions build workflows and this README were all produced by **Claude Opus 5.5** (via Microsoft Copilot), with testing on the vehicle done by me (repo owner).
+This project was created entirely with AI. The reverse-engineering of BYD's media system, the car link helper app, the GitHub Actions build workflows and this README were all produced by **Claude Opus 5.5** (via Microsoft Copilot), with testing on the vehicle done by me (repo owner). Modifying vehicle software may void your warranty or violate BYD's terms of service, so use at your own risk. I assume no liability for any damage to your vehicle or data.
 
 # Media Bridge for BYD
 
