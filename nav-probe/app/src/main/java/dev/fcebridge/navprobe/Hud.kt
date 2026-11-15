@@ -1,39 +1,137 @@
 package dev.fcebridge.navprobe
 
 import android.content.Context
+import java.lang.reflect.Method
 
 /**
- * HUD calls through android.hardware.bydauto.whud.BYDAutoWhudDevice, by reflection.
- * Whether this class exists for normal apps is one of the things this probe checks.
+ * Direct HUD access using Android Automotive's CarPropertyManager.
+ *
+ * BYD's BYDAutoWhudDevice -> WhudManagerImpl ultimately writes the same
+ * vendor properties through CarPropertyManager, so this avoids loading
+ * BYDAutoWhudDevice from another system APK.
  */
 object Hud {
-    private var dev: Any? = null
+
+    // BYD WHUD vendor property IDs
+    private const val PROP_NAVI_STATE = 557872432
+    private const val PROP_EASY_NAV_GUIDE = 558986545
+
+    private var car: Any? = null
+    private var propertyManager: Any? = null
+    private var setProperty: Method? = null
+
     var initMsg = "not initialised"
+        private set
 
     fun init(ctx: Context) {
         try {
-            val cls = Class.forName("android.hardware.bydauto.whud.BYDAutoWhudDevice", true, ctx.classLoader)
-            dev = cls.getMethod("getInstance", Context::class.java).invoke(null, ctx.applicationContext)
-            initMsg = "BYDAutoWhudDevice loaded"
+            val carClass = Class.forName("android.car.Car")
+
+            // android.car.Car.createCar(Context)
+            car = carClass
+                .getMethod("createCar", Context::class.java)
+                .invoke(null, ctx.applicationContext)
+
+            // Car.PROPERTY_SERVICE is normally "property".
+            propertyManager = carClass
+                .getMethod("getCarManager", String::class.java)
+                .invoke(car, "property")
+
+            if (propertyManager == null) {
+                initMsg = "CarPropertyManager unavailable"
+                return
+            }
+
+            setProperty = propertyManager!!.javaClass.getMethod(
+                "setProperty",
+                Class::class.java,
+                Integer.TYPE,
+                Integer.TYPE,
+                Object::class.java
+            )
+
+            initMsg =
+                "CarPropertyManager loaded: ${propertyManager!!.javaClass.name}"
+
         } catch (t: Throwable) {
-            initMsg = "BYDAutoWhudDevice unavailable: ${t.javaClass.simpleName}: ${t.cause?.message ?: t.message}"
+            initMsg =
+                "HUD property access unavailable: ${t.javaClass.simpleName}: " +
+                "${t.cause?.message ?: t.message}"
         }
     }
 
-    fun call(name: String, vararg args: Any): String {
-        val d = dev ?: return "HUD: class not available"
+    /**
+     * BYD HUD navigation state.
+     *
+     * From the factory navigation / CarPlay code:
+     *   2 = navigation ON
+     *   4 = navigation OFF
+     */
+    fun setNaviState(state: Int): String {
+        return write(
+            Integer::class.java,
+            PROP_NAVI_STATE,
+            state
+        )
+    }
+
+    /**
+     * BYD HUD simplified navigation instruction.
+     *
+     * Values are:
+     *   [0] turn/icon type
+     *   [1] distance
+     *   [2] distance unit
+     *
+     * BYD's own code passes this directly to property 558986545.
+     */
+    fun setEasyNavGuideInfo(
+        type: Int,
+        distance: Long,
+        unit: Int
+    ): String {
+
+        val value = arrayOf(
+            type.toLong(),
+            distance,
+            unit.toLong()
+        )
+
+        return write(
+            Array<Long>::class.java,
+            PROP_EASY_NAV_GUIDE,
+            value
+        )
+    }
+
+    private fun write(
+        type: Class<*>,
+        property: Int,
+        value: Any
+    ): String {
+
+        val mgr = propertyManager
+            ?: return "HUD: CarPropertyManager unavailable"
+
+        val method = setProperty
+            ?: return "HUD: setProperty unavailable"
+
         return try {
-            val types = args.map {
-                when (it) {
-                    is Int -> Integer.TYPE
-                    is Long -> java.lang.Long.TYPE
-                    else -> it.javaClass
-                }
-            }.toTypedArray()
-            val r = d.javaClass.getMethod(name, *types).invoke(d, *args)
-            "HUD $name(${args.joinToString()}) -> $r"
+            method.invoke(
+                mgr,
+                type,
+                property,
+                0,      // global area
+                value
+            )
+
+            "HUD property $property -> OK"
+
         } catch (t: Throwable) {
-            "HUD $name failed: ${t.cause ?: t}"
+            val cause = t.cause ?: t
+
+            "HUD property $property failed: " +
+                "${cause.javaClass.name}: ${cause.message}"
         }
     }
 }
