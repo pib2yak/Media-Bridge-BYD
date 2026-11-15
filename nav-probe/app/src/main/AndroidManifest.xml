@@ -4,7 +4,8 @@
     <!-- Both are "normal" level on the tested car, so they are granted at install -->
     <uses-permission android:name="android.permission.BYDAUTO_INSTRUMENT_SET" />
     <uses-permission android:name="android.permission.BYDAUTO_INSTRUMENT_GET" />
-
+    <uses-permission android:name="android.car.permission.CAR_VENDOR_EXTENSION" />
+    
     <!-- Lets the "launch on cluster" button see launcher apps such as CoMaps -->
     <queries>
         <intent>
