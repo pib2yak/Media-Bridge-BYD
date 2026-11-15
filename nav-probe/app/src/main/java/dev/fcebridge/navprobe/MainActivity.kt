@@ -172,8 +172,7 @@ class MainActivity : Activity() {
     private fun tbt32(i: Int) = Cluster.tbtNumeric(i, road(), 250f, 3, i, 1.2f, 1, 5.4f, 1, 720, 0, 0, 12)
 
     private fun hudArrow() {
-        log(Hud.call("setNameNextRoad", road()))
-        log(Hud.call("setEasyNavGuideInfo", icon, 250L, 1))
+        log(Hud.setEasyNavGuideInfo(icon, 250L, 1))
     }
 
     private fun sendBoth() {
@@ -187,7 +186,7 @@ class MainActivity : Activity() {
         send(Cluster.requestMapFocus(1))
         send(Cluster.naviState(1, 1))
         send(Cluster.naviStateForeground(1, 1, true, "dev.fcebridge.navprobe"))
-        log(Hud.call("setNaviState", 2))
+        log(Hud.setNaviState(2))
     }
 
     private fun stopAll() {
@@ -196,7 +195,7 @@ class MainActivity : Activity() {
         send(Cluster.naviState(1, 2))
         send(Cluster.presentationState(1, 1))
         send(Cluster.abandonMapFocus(1))
-        log(Hud.call("setNaviState", 4))
+        log(Hud.setNaviState(4))
         closeClusterWindow()
     }
 
