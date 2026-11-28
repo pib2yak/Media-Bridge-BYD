@@ -114,6 +114,24 @@ jobs:
           fi
           cat local.properties
 
+      - name: Stub out native modules that aren't checked out
+        run: |
+          # settings.gradle always includes ':libvlcjni:libvlc' (and ':medialibrary'), but libvlcjni
+          # is a separate repo that compile.sh normally clones before building libVLC from source.
+          # Release builds take libVLC/medialibrary from Maven instead, so Gradle only needs the
+          # project directories to exist. Create an empty placeholder for any missing one.
+          python3 - <<'PY'
+          import re, os
+          s = open('settings.gradle', encoding='utf-8').read()
+          for p in re.findall(r"['\"](:[A-Za-z0-9_:\-]+)['\"]", s):
+              d = p.strip(':').replace(':', '/')
+              if not os.path.isdir(d):
+                  os.makedirs(d)
+                  print(f"Created placeholder for {p} -> {d}/")
+          PY
+          echo "Dependencies on libVLC in release builds:"
+          grep -rnE "libvlc|medialibrary" --include=build.gradle application | grep -viE "^\s*//" | head -20 || true
+
       - name: Signing key
         run: |
           mkdir -p ~/.android
