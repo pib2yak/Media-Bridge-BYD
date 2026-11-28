@@ -9,7 +9,7 @@ on:
 
 env:
   UPSTREAM: RetroMusicPlayer/RetroMusicPlayer
-  NEW_ID: deezer.android.app
+  NEW_ID: com.aspiro.tidal
   APP_NAME: Retro Music for BYD
 
 jobs:
@@ -148,7 +148,7 @@ jobs:
           body: |
             Built from Retro Music **${{ env.RETRO_VERSION }}** (release `${{ env.TAG }}`, version code ${{ env.RETRO_CODE }}, commit `${{ env.RETRO_COMMIT }}`).
 
-            Package: `deezer.android.app` (Deezer slot). Needs `Retro-car-link.apk` from the **Car link helpers** release.
+            Package: `com.aspiro.tidal` (Tidal slot). Needs `Retro-car-link.apk` from the **Car link helpers** release.
 
             Install: `adb install -r Retro-for-BYD.apk`
           target_commitish: ${{ github.sha }}
