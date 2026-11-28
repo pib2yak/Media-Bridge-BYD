@@ -86,7 +86,7 @@ The player must expose a standard Android `MediaBrowserService`, because that's 
 
 | Vehicle | DiLink Version | System Version | Retro Music (Tidal slot) | VLC (Pocket Casts slot) |
 |---|---|---|---|---|
-| BYD Sealion 7 |DiLink 5|Yet to find| ✅ Working (tested in the Deezer slot) | ⏳ Untested |
+|BYD Sealion 7|DiLink 5|51.1.4.2606030.1| ✅ Working | ⏳ Untested |
 
 If you try it on another BYD model, please open an issue with the result.
 
