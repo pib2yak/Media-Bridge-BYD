@@ -110,20 +110,6 @@ You need ADB access to the head unit. Each player needs **its own helper**.
 
 Both players can be installed at once. Play whichever one you want and the car switches to its slot.
 
-### Moving from the old slot layout
-
-Earlier builds put Auxio in the Tidal slot and Retro in the Deezer slot. Retro now uses Auxio's old package name (`com.aspiro.tidal`), so remove the old apps before installing, or `adb install -r` would install Retro over Auxio's data (or fail as a version downgrade):
-
-```bash
-adb uninstall com.aspiro.tidal            # old Auxio
-adb uninstall deezer.android.app          # old Retro (library and playlists are lost)
-adb uninstall com.fce.onlinemedia.deezer  # old Retro helper
-```
-
-Then install the new `Retro-for-BYD.apk` and `Retro-car-link.apk` as above.
-
-To update, install the newer APK with `adb install -r`. Your library and settings are kept, because every build is signed with the same key.
-
 ### Checking it works
 
 ```bash
@@ -136,11 +122,8 @@ While a song plays, look for `isInstall = true` for the helper, `setMusicEngine 
 ## Known issues
 
 - **Playback Position absent on cluster**. It doesn't show how far through a song you are on the cluster. This has yet to be resolved.
-- **Separate apps.** The renamed players are separate from the regular versions, so they start with an empty library and no playlists.
-- **Renamed-package side effects.** A feature that relies on the player's original package name, such as a home-screen widget, could break. Playback shouldn't be affected.
 - **The helper may appear in the app launcher.** BYD needs the helper to have a launchable entry.
 - **Firmware updates may break it.** A BYD software update could change how the media app handles partner apps.
-- **VLC needs storage access first (VLC).** VLC may refuse media-browser connections until it can read storage, so open it once and grant access before expecting the car link to connect.
 - **Updates are manual.** The car can't download updates from GitHub. Each new build has to be installed over ADB.
 
 ## Building it yourself
