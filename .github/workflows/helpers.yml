@@ -17,12 +17,12 @@ jobs:
         include:
           - helper: com.fce.onlinemedia.tidal
             player: com.aspiro.tidal
-            label: "Auxio (car link)"
-            file: Auxio-car-link.apk
-          - helper: com.fce.onlinemedia.deezer
-            player: deezer.android.app
             label: "Retro (car link)"
             file: Retro-car-link.apk
+          - helper: com.fce.onlinemedia.pocketcasts
+            player: au.com.shiftyjelly.pocketcasts
+            label: "VLC (car link)"
+            file: VLC-car-link.apk
     steps:
       - uses: actions/checkout@v4
 
@@ -73,8 +73,8 @@ jobs:
           name: Car link helpers
           body: |
             Lets BYD's media app use the renamed players as car media sources.
-            - `Auxio-car-link.apk` for Auxio for BYD (`com.aspiro.tidal`)
-            - `Retro-car-link.apk` for Retro Music for BYD (`deezer.android.app`)
+            - `Retro-car-link.apk` for Retro Music for BYD (`com.aspiro.tidal`)
+            - `VLC-car-link.apk` for VLC for BYD (`au.com.shiftyjelly.pocketcasts`)
 
             Install: `adb install -r <file>.apk`
           target_commitish: ${{ github.sha }}
