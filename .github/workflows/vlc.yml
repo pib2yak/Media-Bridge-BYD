@@ -1,0 +1,212 @@
+name: VLC for BYD
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/vlc.yml"]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * 0"   # weekly (Sunday 18:00 UTC = Monday 4am in Cairns)
+
+env:
+  # Official source is code.videolan.org; this is VideoLAN's own GitHub mirror of it.
+  UPSTREAM: videolan/vlc-android
+  NEW_ID: au.com.shiftyjelly.pocketcasts   # Slot 113 (shows in the car as "Pocket Casts")
+  APP_NAME: VLC for BYD
+  KEEP_ABI: arm64-v8a          # ABI to publish if the build splits APKs per ABI
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+      build: ${{ steps.latest.outputs.build }}
+    steps:
+      - name: Find latest stable VLC release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # VLC doesn't publish GitHub releases, only tags. Stable app tags are plain x.y.z;
+          # betas, dogfood builds and libvlc-* tags are skipped.
+          TAG=$(git ls-remote --tags --refs "https://github.com/$UPSTREAM.git" \
+                | sed 's|.*refs/tags/||' \
+                | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
+                | sort -V | tail -1)
+          if [ -z "$TAG" ]; then echo "No stable tag found"; exit 1; fi
+          echo "Latest stable VLC release: $TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          BUILD=true
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if gh api "repos/${{ github.repository }}/releases" --paginate -q '.[].tag_name' | grep -q "^vlc-byd-$TAG-"; then
+              BUILD=false
+              echo "Already built $TAG, nothing to do."
+            fi
+          fi
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Get VLC ${{ needs.check.outputs.tag }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.check.outputs.tag }}
+
+      - name: Read VLC version
+        run: |
+          # e.g.  versionName = vlcMajorVersion == 3 ? '3.7.2' : '4.0.0-preview - ' + versionCode
+          VER=$(grep -m1 -E '^\s*versionName\s*=' build.gradle | grep -oE "'[0-9][^']*'" | head -1 | tr -d "'")
+          CODE=$(grep -m1 -E '^\s*versionCode\s*=' build.gradle | grep -oE '[0-9]+' | head -1)
+          LIBVLC=$(grep -m1 -E '^\s*libvlcVersion\s*=' build.gradle | grep -oE "'[0-9][^']*'" | head -1 | tr -d "'")
+          if [ -z "$VER" ]; then VER="$TAG"; fi
+          if [ -z "$CODE" ]; then CODE="?"; fi
+          echo "VLC_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "VLC_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "VLC_LIBVLC=${LIBVLC:-?}" >> "$GITHUB_ENV"
+          echo "VLC_COMMIT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "VLC version: $VER (code $CODE, libVLC $LIBVLC) from tag $TAG"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Pick the Gradle version this release uses
+        run: |
+          # VLC's compile.sh normally downloads Gradle and generates the wrapper itself.
+          GV=""
+          if [ -f gradle/wrapper/gradle-wrapper.properties ]; then
+            GV=$(grep -oE 'gradle-[0-9.]+-(bin|all)\.zip' gradle/wrapper/gradle-wrapper.properties | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)
+          fi
+          if [ -z "$GV" ]; then
+            GV=$(grep -m1 -oE 'GRADLE_VERSION=[0-9.]+' buildsystem/compile.sh | cut -d= -f2)
+          fi
+          if [ -z "$GV" ]; then GV=current; fi
+          echo "Gradle: $GV"
+          echo "GRADLE_VER=$GV" >> "$GITHUB_ENV"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VER }}
+
+      - name: SDK and NDK setup
+        run: |
+          # VLC's root build.gradle always reads local.properties
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          # The app modules pin an NDK version (used for stripping the prebuilt libVLC .so files)
+          NDK=$(grep -m1 'toolchainNdkVersion' build.gradle | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          if [ -n "$NDK" ]; then
+            echo "Installing NDK $NDK"
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK" > /dev/null
+          fi
+          cat local.properties
+
+      - name: Signing key
+        run: |
+          mkdir -p ~/.android
+          echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > ~/.android/debug.keystore
+
+      - name: Change package name
+        run: |
+          # Every VLC module (applicationId, BuildConfig.APP_ID, provider authorities)
+          # reads rootProject.ext.appId, so changing it here renames the whole app.
+          grep -n 'appId *=' build.gradle
+          sed -i -E "s|^( *appId *= *)[\"'][^\"']+[\"']|\1\"$NEW_ID\"|" build.gradle
+          grep -n 'appId *=' build.gradle
+          grep -q "appId = \"$NEW_ID\"" build.gradle || { echo "Could not change appId"; exit 1; }
+
+      - name: Don't let lint fail the release build
+        run: |
+          printf '%s\n' '' 'android {' '    lint {' '        checkReleaseBuilds false' '        abortOnError false' '    }' '}' >> application/app/build.gradle
+          tail -n 7 application/app/build.gradle
+
+      - name: Set app name
+        run: |
+          LABEL=$(python3 - <<'EOF'
+          import glob, re
+          for m in sorted(glob.glob('application/**/AndroidManifest.xml', recursive=True)):
+              if '/build/' in m:
+                  continue
+              s = open(m, encoding='utf-8').read()
+              a = re.search(r'<application\b[^>]*>', s, re.S)
+              if a:
+                  l = re.search(r'android:label="@string/([A-Za-z0-9_]+)"', a.group(0))
+                  if l:
+                      print(l.group(1)); break
+          EOF
+          )
+          LABEL=${LABEL:-app_name}
+          echo "App name string: $LABEL"
+          grep -rl --include='*.xml' "name=\"$LABEL\"" application | grep '/values[^/]*/' | grep -v '/build/' | while read f; do
+            sed -i -E "s|(<string name=\"$LABEL\"[^>]*>)[^<]*(</string>)|\1${APP_NAME}\2|" "$f"
+            echo "Updated $f"
+          done
+
+      - name: Build (signed release, libVLC + medialibrary from Maven)
+        run: |
+          # The release build types pull prebuilt libVLC and medialibrary from Maven Central,
+          # so only the Java/Kotlin app is compiled (no native VLC build needed).
+          gradle --no-daemon assembleSignedRelease \
+            -PkeyStoreFile="$HOME/.android/debug.keystore" \
+            -Pstorealias=androiddebugkey \
+            -Pstorepwd=android
+
+      - name: Check and rename APK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "APKs built:"
+          find application/app/build/outputs/apk -name '*.apk' | tee apks.txt
+          APK=""
+          # Prefer a universal APK, otherwise the one for KEEP_ABI
+          APK=$(grep -i universal apks.txt | head -1 || true)
+          if [ -z "$APK" ]; then
+            while read f; do
+              NC=$("$BT/aapt2" dump badging "$f" | grep '^native-code' || true)
+              if echo "$NC" | grep -q "'$KEEP_ABI'"; then APK="$f"; break; fi
+            done < apks.txt
+          fi
+          if [ -z "$APK" ]; then echo "No APK with $KEEP_ABI found"; exit 1; fi
+          echo "Using $APK"
+          "$BT/aapt2" dump badging "$APK" | grep -E '^(package|native-code|application-label):'
+          PKG=$("$BT/aapt2" dump badging "$APK" | grep -oP "^package: name='\K[^']+")
+          if [ "$PKG" != "$NEW_ID" ]; then
+            echo "Package is $PKG, expected $NEW_ID"
+            exit 1
+          fi
+          # The car link helper binds to the player's MediaBrowserService
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" | grep -q 'android.media.browse.MediaBrowserService' \
+            && echo "MediaBrowserService found" \
+            || { echo "No MediaBrowserService in the APK, the car link helper can't connect"; exit 1; }
+          # Hard-coded permission names would clash with an installed official VLC
+          "$BT/aapt2" dump permissions "$APK" | grep -E '^permission: org\.videolan' \
+            && echo "WARNING: declares org.videolan.* permissions; uninstall official VLC first if install fails" || true
+          "$BT/apksigner" verify "$APK" && echo "Signature OK"
+          cp "$APK" VLC-for-BYD.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: vlc-byd-${{ env.TAG }}-${{ github.run_number }}
+          name: VLC for BYD ${{ env.VLC_VERSION }} (build ${{ github.run_number }})
+          body: |
+            Built from VLC for Android **${{ env.VLC_VERSION }}** (tag `${{ env.TAG }}`, version code ${{ env.VLC_CODE }}, libVLC ${{ env.VLC_LIBVLC }}, commit `${{ env.VLC_COMMIT }}`), ${{ env.KEEP_ABI }}.
+
+            Package: `au.com.shiftyjelly.pocketcasts` (Pocket Casts slot). Needs `VLC-car-link.apk` from the **Car link helpers** release.
+
+            Install: `adb install -r VLC-for-BYD.apk`
+          target_commitish: ${{ github.sha }}
+          files: VLC-for-BYD.apk
+          make_latest: false
